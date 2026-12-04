@@ -1,0 +1,6 @@
+{
+  "name": "Математикийн Хичээлийн Явц",
+  "description": "Математикийн хичээлийн сэдэв сэдвийн гэрийн даалгавар, шалгалт болон өдөр өдрийн ирцийг багш, сурагчийн эрхээр хянах систем.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
