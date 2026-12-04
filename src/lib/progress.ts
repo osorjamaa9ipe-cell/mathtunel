@@ -1,4 +1,5 @@
 import type {
+  ActivityScore,
   AttendanceRecord,
   AttendanceStatus,
   Exam,
@@ -6,7 +7,69 @@ import type {
   Homework,
   HomeworkStatus,
   HomeworkSubmission,
+  Student,
+  TeamStanding,
 } from '../types';
+
+export const DEFAULT_TEAM_NAMES: Record<number, string> = {
+  1: '1-р баг',
+  2: '2-р баг',
+  3: '3-р баг',
+  4: '4-р баг',
+};
+
+export function getHomeworkEarnedPoints(
+  sub: HomeworkSubmission,
+  hw: Homework | undefined,
+): number {
+  if (typeof sub.score === 'number') return sub.score;
+  const max = hw?.maxScore ?? 100;
+  if (sub.status === 'completed') return max;
+  if (sub.status === 'partial') return Math.round(max * 0.5);
+  return 0;
+}
+
+export function calculateTeamStandings(
+  students: Student[],
+  homeworks: Homework[],
+  homeworkSubmissions: HomeworkSubmission[],
+  activityScores: ActivityScore[],
+  teamNames: Record<number, string> = DEFAULT_TEAM_NAMES,
+): TeamStanding[] {
+  const hwMap = new Map(homeworks.map((h) => [h.id, h]));
+
+  const hwPointsByStudent = new Map<number, number>();
+  for (const sub of homeworkSubmissions) {
+    const hw = hwMap.get(sub.homeworkId);
+    if (!hw && homeworks.length > 0) continue;
+    const prev = hwPointsByStudent.get(sub.studentId) ?? 0;
+    hwPointsByStudent.set(sub.studentId, prev + getHomeworkEarnedPoints(sub, hw));
+  }
+
+  const actPointsByStudent = new Map<number, number>();
+  for (const act of activityScores) {
+    const prev = actPointsByStudent.get(act.studentId) ?? 0;
+    actPointsByStudent.set(act.studentId, prev + act.points);
+  }
+
+  return [1, 2, 3, 4].map((num) => {
+    const members = students.filter((s) => s.teamNumber === num);
+    let activityTotal = 0;
+    let homeworkTotal = 0;
+    for (const m of members) {
+      activityTotal += actPointsByStudent.get(m.id) ?? 0;
+      homeworkTotal += hwPointsByStudent.get(m.id) ?? 0;
+    }
+    return {
+      teamNumber: num,
+      teamName: teamNames[num] || DEFAULT_TEAM_NAMES[num],
+      memberCount: members.length,
+      activityTotal,
+      homeworkTotal,
+      combinedTotal: activityTotal + homeworkTotal,
+    };
+  });
+}
 
 export const HOMEWORK_STATUS_META: Record<
   HomeworkStatus,

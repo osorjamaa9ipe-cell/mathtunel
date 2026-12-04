@@ -17,10 +17,15 @@ import {
   verifyPassword,
 } from './src/server/db.ts';
 import {checkSimplifiedFractionAnswer} from './src/lib/mathEval.ts';
+import {calculateTeamStandings, DEFAULT_TEAM_NAMES} from './src/lib/progress.ts';
 import type {
+  ActivityScore,
   AttendanceStatus,
   AuthUser,
+  Homework,
   HomeworkStatus,
+  HomeworkSubmission,
+  Student,
   WorksheetAnswerEntry,
 } from './src/types.ts';
 
@@ -174,6 +179,29 @@ function isValidDateStr(val: unknown): val is string {
 const HOMEWORK_STATUSES = new Set<HomeworkStatus>(['completed', 'partial', 'missing', 'excused']);
 const ATTENDANCE_STATUSES = new Set<AttendanceStatus>(['present', 'late', 'absent', 'excused']);
 
+function parseTeamNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = typeof val === 'number' ? val : Number(val);
+  if (Number.isInteger(num) && num >= 1 && num <= 4) return num;
+  return null;
+}
+
+function getTeamNames(): Record<number, string> {
+  const raw = getSetting('team_names');
+  if (!raw) return {...DEFAULT_TEAM_NAMES};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      1: cleanStr(parsed['1'], 40) || DEFAULT_TEAM_NAMES[1],
+      2: cleanStr(parsed['2'], 40) || DEFAULT_TEAM_NAMES[2],
+      3: cleanStr(parsed['3'], 40) || DEFAULT_TEAM_NAMES[3],
+      4: cleanStr(parsed['4'], 40) || DEFAULT_TEAM_NAMES[4],
+    };
+  } catch {
+    return {...DEFAULT_TEAM_NAMES};
+  }
+}
+
 function getTeacherDashboardSnapshot() {
   const classes = db
     .prepare(
@@ -182,7 +210,7 @@ function getTeacherDashboardSnapshot() {
     .all();
   const students = db
     .prepare(
-      'SELECT id, student_code as studentCode, full_name as fullName, class_name as className, created_at as createdAt FROM students ORDER BY class_name ASC, full_name ASC',
+      'SELECT id, student_code as studentCode, full_name as fullName, class_name as className, team_number as teamNumber, created_at as createdAt FROM students ORDER BY class_name ASC, full_name ASC',
     )
     .all();
   const topics = db
@@ -260,6 +288,12 @@ function getTeacherDashboardSnapshot() {
     };
   });
 
+  const activityScores = db
+    .prepare(
+      'SELECT id, student_id as studentId, topic_id as topicId, date, points, note, updated_at as updatedAt FROM activity_scores ORDER BY date DESC, id DESC',
+    )
+    .all();
+
   return {
     settings: {
       classTitle: getSetting('class_title') || 'Математикийн ангиуд',
@@ -277,6 +311,8 @@ function getTeacherDashboardSnapshot() {
     worksheets,
     worksheetProblems,
     worksheetSubmissions,
+    activityScores,
+    teamNames: getTeamNames(),
   };
 }
 
@@ -817,6 +853,7 @@ app.post('/api/teacher/students', requireTeacher, (req, res) => {
   const fullName = cleanStr(req.body?.fullName, 100);
   const className = cleanStr(req.body?.className, 40) || '10А';
   const password = cleanStr(req.body?.password, 128);
+  const teamNumber = parseTeamNumber(req.body?.teamNumber);
 
   if (!studentCode || !fullName) {
     res.status(400).json({error: 'Сурагчийн код болон овог нэрийг бөглөнө үү.'});
@@ -839,15 +876,16 @@ app.post('/api/teacher/students', requireTeacher, (req, res) => {
   ensureClassExists(className);
   const info = db
     .prepare(
-      'INSERT INTO students (student_code, full_name, class_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO students (student_code, full_name, class_name, team_number, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .run(studentCode, fullName, className, hashPassword(password), now);
+    .run(studentCode, fullName, className, teamNumber, hashPassword(password), now);
 
   res.status(201).json({
     id: Number(info.lastInsertRowid),
     studentCode,
     fullName,
     className,
+    teamNumber,
     createdAt: now,
   });
 });
@@ -934,6 +972,9 @@ app.patch('/api/teacher/students/:id', requireTeacher, (req, res) => {
   const studentCode = cleanStr(req.body?.studentCode, 40);
   const fullName = cleanStr(req.body?.fullName, 100);
   const className = cleanStr(req.body?.className, 40);
+  const hasTeamField = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'teamNumber');
+  const teamNumber = parseTeamNumber(req.body?.teamNumber);
+
   if (!studentCode || !fullName || !className) {
     res.status(400).json({error: 'Бүх талбарыг бүрэн бөглөнө үү.'});
     return;
@@ -948,11 +989,131 @@ app.patch('/api/teacher/students/:id', requireTeacher, (req, res) => {
   }
 
   ensureClassExists(className);
-  const info = db
-    .prepare('UPDATE students SET student_code = ?, full_name = ?, class_name = ? WHERE id = ?')
-    .run(studentCode, fullName, className, id);
+  const info = hasTeamField
+    ? db
+        .prepare(
+          'UPDATE students SET student_code = ?, full_name = ?, class_name = ?, team_number = ? WHERE id = ?',
+        )
+        .run(studentCode, fullName, className, teamNumber, id)
+    : db
+        .prepare('UPDATE students SET student_code = ?, full_name = ?, class_name = ? WHERE id = ?')
+        .run(studentCode, fullName, className, id);
   if (info.changes === 0) {
     res.status(404).json({error: 'Сурагч олдсонгүй.'});
+    return;
+  }
+  res.json({ok: true});
+});
+
+// Team Assignments & Names
+app.put('/api/teacher/student-teams', requireTeacher, (req, res) => {
+  const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+  if (assignments.length === 0 || assignments.length > 300) {
+    res.status(400).json({error: 'Багийн хуваарилалтын мэдээлэл буруу байна.'});
+    return;
+  }
+
+  const updateStmt = db.prepare('UPDATE students SET team_number = ? WHERE id = ?');
+  const tx = db.transaction(() => {
+    for (const item of assignments) {
+      const studentId = parsePositiveInt(item?.studentId);
+      if (!studentId) throw new Error('VALIDATION_ERROR');
+      const rawTeam = item?.teamNumber;
+      const teamNumber =
+        rawTeam === null || rawTeam === undefined || rawTeam === ''
+          ? null
+          : parseTeamNumber(rawTeam);
+      if (rawTeam !== null && rawTeam !== undefined && rawTeam !== '' && teamNumber === null) {
+        throw new Error('VALIDATION_ERROR');
+      }
+      updateStmt.run(teamNumber, studentId);
+    }
+  });
+
+  try {
+    tx();
+    res.json({ok: true});
+  } catch {
+    res.status(400).json({error: 'Багийн дугаар 1-ээс 4 хооронд байх ёстой.'});
+  }
+});
+
+app.put('/api/teacher/team-names', requireTeacher, (req, res) => {
+  const raw = req.body?.teamNames;
+  if (!raw || typeof raw !== 'object') {
+    res.status(400).json({error: 'Багийн нэрсийн мэдээлэл буруу байна.'});
+    return;
+  }
+  const next: Record<number, string> = {
+    1: cleanStr((raw as Record<string, unknown>)['1'], 40) || DEFAULT_TEAM_NAMES[1],
+    2: cleanStr((raw as Record<string, unknown>)['2'], 40) || DEFAULT_TEAM_NAMES[2],
+    3: cleanStr((raw as Record<string, unknown>)['3'], 40) || DEFAULT_TEAM_NAMES[3],
+    4: cleanStr((raw as Record<string, unknown>)['4'], 40) || DEFAULT_TEAM_NAMES[4],
+  };
+  setSetting('team_names', JSON.stringify(next));
+  res.json({teamNames: next});
+});
+
+// Activity / Participation Scores
+app.post('/api/teacher/activity-scores', requireTeacher, (req, res) => {
+  const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+  if (entries.length === 0 || entries.length > 200) {
+    res.status(400).json({error: 'Идэвхийн онооны мэдээлэл хоосон эсвэл хэт их байна.'});
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const insertStmt = db.prepare(
+    'INSERT INTO activity_scores (student_id, topic_id, date, points, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+
+  const tx = db.transaction(() => {
+    for (const item of entries) {
+      const studentId = parsePositiveInt(item?.studentId);
+      const pointsRaw = typeof item?.points === 'number' ? item.points : Number(item?.points);
+      const date = cleanStr(item?.date, 20);
+      const topicId = item?.topicId ? parsePositiveInt(item.topicId) : null;
+      const note = cleanStr(item?.note ?? '', 250);
+
+      if (
+        !studentId ||
+        !Number.isInteger(pointsRaw) ||
+        pointsRaw < -100 ||
+        pointsRaw > 1000 ||
+        pointsRaw === 0 ||
+        !isValidDateStr(date)
+      ) {
+        throw new Error('VALIDATION_ERROR');
+      }
+
+      const stExists = db.prepare('SELECT id FROM students WHERE id = ?').get(studentId);
+      if (!stExists) throw new Error('NOT_FOUND');
+      if (topicId !== null) {
+        const tExists = db.prepare('SELECT id FROM topics WHERE id = ?').get(topicId);
+        if (!tExists) throw new Error('NOT_FOUND');
+      }
+
+      insertStmt.run(studentId, topicId, date, pointsRaw, note, now);
+    }
+  });
+
+  try {
+    tx();
+    res.status(201).json({ok: true});
+  } catch {
+    res.status(400).json({error: 'Идэвхийн онооны утга эсвэл огноо буруу байна.'});
+  }
+});
+
+app.delete('/api/teacher/activity-scores/:id', requireTeacher, (req, res) => {
+  const id = parsePositiveInt(req.params.id);
+  if (!id) {
+    res.status(400).json({error: 'Идэвхийн онооны ID буруу байна.'});
+    return;
+  }
+  const info = db.prepare('DELETE FROM activity_scores WHERE id = ?').run(id);
+  if (info.changes === 0) {
+    res.status(404).json({error: 'Бичлэг олдсонгүй.'});
     return;
   }
   res.json({ok: true});
@@ -1371,11 +1532,9 @@ app.get('/api/student/progress', requireStudent, (req: AuthenticatedRequest, res
   const studentId = req.authUser!.studentId!;
   const student = db
     .prepare(
-      'SELECT id, student_code as studentCode, full_name as fullName, class_name as className, created_at as createdAt FROM students WHERE id = ?',
+      'SELECT id, student_code as studentCode, full_name as fullName, class_name as className, team_number as teamNumber, created_at as createdAt FROM students WHERE id = ?',
     )
-    .get(studentId) as
-    | {id: number; studentCode: string; fullName: string; className: string; createdAt: string}
-    | undefined;
+    .get(studentId) as Student | undefined;
   if (!student) {
     res.status(404).json({error: 'Сурагчийн мэдээлэл олдсонгүй.'});
     return;
@@ -1554,6 +1713,46 @@ app.get('/api/student/progress', requireStudent, (req: AuthenticatedRequest, res
     };
   });
 
+  const myActivityScores = db
+    .prepare(
+      'SELECT id, student_id as studentId, topic_id as topicId, date, points, note, updated_at as updatedAt FROM activity_scores WHERE student_id = ? ORDER BY date DESC, id DESC',
+    )
+    .all(studentId) as ActivityScore[];
+
+  const classStudents = db
+    .prepare(
+      'SELECT id, student_code as studentCode, full_name as fullName, class_name as className, team_number as teamNumber, created_at as createdAt FROM students WHERE class_name = ?',
+    )
+    .all(student.className) as Student[];
+
+  const classStudentIds = classStudents.map((s) => s.id);
+  const classActivityScores =
+    classStudentIds.length > 0
+      ? (db
+          .prepare(
+            `SELECT id, student_id as studentId, topic_id as topicId, date, points, note, updated_at as updatedAt FROM activity_scores WHERE student_id IN (${classStudentIds.map(() => '?').join(',')})`,
+          )
+          .all(...classStudentIds) as ActivityScore[])
+      : [];
+
+  const classHomeworkSubs =
+    classStudentIds.length > 0
+      ? (db
+          .prepare(
+            `SELECT id, homework_id as homeworkId, student_id as studentId, status, score, note, updated_at as updatedAt FROM homework_submissions WHERE student_id IN (${classStudentIds.map(() => '?').join(',')})`,
+          )
+          .all(...classStudentIds) as HomeworkSubmission[])
+      : [];
+
+  const teamNames = getTeamNames();
+  const classTeamStandings = calculateTeamStandings(
+    classStudents,
+    homeworks as Homework[],
+    classHomeworkSubs,
+    classActivityScores,
+    teamNames,
+  );
+
   res.json({
     settings: {
       classTitle: getSetting('class_title') || '10А анги · Математик',
@@ -1578,6 +1777,9 @@ app.get('/api/student/progress', requireStudent, (req: AuthenticatedRequest, res
     }),
     attendance,
     worksheets,
+    activityScores: myActivityScores,
+    teamNames,
+    classTeamStandings,
   });
 });
 

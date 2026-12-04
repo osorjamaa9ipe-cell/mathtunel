@@ -29,6 +29,7 @@ export interface Student {
   studentCode: string;
   fullName: string;
   className: string;
+  teamNumber: number | null;
   createdAt: string;
 }
 
@@ -154,6 +155,25 @@ export interface WorksheetSubmission {
   submittedAt: string;
 }
 
+export interface ActivityScore {
+  id: number;
+  studentId: number;
+  topicId: number | null;
+  date: string;
+  points: number;
+  note: string;
+  updatedAt: string;
+}
+
+export interface TeamStanding {
+  teamNumber: number;
+  teamName: string;
+  memberCount: number;
+  activityTotal: number;
+  homeworkTotal: number;
+  combinedTotal: number;
+}
+
 export interface TeacherDashboardData {
   settings: ClassSettings;
   classes: ClassGroup[];
@@ -167,6 +187,8 @@ export interface TeacherDashboardData {
   worksheets: Worksheet[];
   worksheetProblems: WorksheetProblem[];
   worksheetSubmissions: WorksheetSubmission[];
+  activityScores: ActivityScore[];
+  teamNames: Record<number, string>;
 }
 
 export interface StudentExamView extends Exam {
@@ -194,5 +216,8 @@ export interface StudentProgressData {
   exams: StudentExamView[];
   attendance: AttendanceRecord[];
   worksheets: StudentWorksheetView[];
+  activityScores: ActivityScore[];
+  teamNames: Record<number, string>;
+  classTeamStandings: TeamStanding[];
 }
 

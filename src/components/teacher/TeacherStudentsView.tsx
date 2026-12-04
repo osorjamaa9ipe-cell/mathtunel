@@ -13,13 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import {apiFetch} from '../../lib/api';
-import {formatMnDate} from '../../lib/progress';
+import {DEFAULT_TEAM_NAMES, formatMnDate} from '../../lib/progress';
 import type {ClassGroup, ClassSettings, Student} from '../../types';
 
 interface TeacherStudentsViewProps {
   token: string;
   classes: ClassGroup[];
   students: Student[];
+  teamNames: Record<number, string>;
   selectedClass: string;
   onSelectClass: (cls: string) => void;
   settings: ClassSettings;
@@ -76,6 +77,7 @@ export function TeacherStudentsView({
   token,
   classes,
   students,
+  teamNames,
   selectedClass,
   onSelectClass,
   settings,
@@ -102,6 +104,7 @@ export function TeacherStudentsView({
   const [newName, setNewName] = useState('');
   const [newClass, setNewClass] = useState(defaultTargetClass);
   const [newCustomClass, setNewCustomClass] = useState('');
+  const [newTeam, setNewTeam] = useState<string>('');
   const [newPwd, setNewPwd] = useState('');
 
   // Bulk Add Students Modal
@@ -119,6 +122,7 @@ export function TeacherStudentsView({
   const [editCode, setEditCode] = useState('');
   const [editName, setEditName] = useState('');
   const [editClass, setEditClass] = useState('');
+  const [editTeam, setEditTeam] = useState<string>('');
 
   // Reset Password Modal
   const [pwdStudent, setPwdStudent] = useState<Student | null>(null);
@@ -142,6 +146,7 @@ export function TeacherStudentsView({
     const prefix = suggestCodePrefix(clsName);
     setNewClass(clsName);
     setNewCustomClass('');
+    setNewTeam('');
     setNewCode(`${prefix}-${String(countInClass + 1).padStart(2, '0')}`);
     setNewName('');
     setNewPwd('');
@@ -250,12 +255,14 @@ export function TeacherStudentsView({
           studentCode: newCode.trim(),
           fullName: newName.trim(),
           className: resolvedClass,
+          teamNumber: newTeam ? Number(newTeam) : null,
           password: newPwd,
         },
       });
       setShowAdd(false);
       setNewCode('');
       setNewName('');
+      setNewTeam('');
       setNewPwd('');
       await onRefresh();
       onToast(`${resolvedClass} ангид сурагч бүртгэгдлээ.`);
@@ -314,6 +321,7 @@ export function TeacherStudentsView({
           studentCode: editCode.trim(),
           fullName: editName.trim(),
           className: editClass.trim(),
+          teamNumber: editTeam ? Number(editTeam) : null,
         },
       });
       setEditStudent(null);
@@ -576,8 +584,9 @@ export function TeacherStudentsView({
                       <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
                         <th className="py-3 px-6">Нэвтрэх код</th>
                         <th className="py-3 px-6">Овог нэр</th>
-                        <th className="py-3 px-6">Анги</th>
-                        <th className="py-3 px-6">Бүртгэсэн</th>
+                        <th className="py-3 px-4">Анги</th>
+                        <th className="py-3 px-4">Баг</th>
+                        <th className="py-3 px-4">Бүртгэсэн</th>
                         <th className="py-3 px-6 text-right">Үйлдэл</th>
                       </tr>
                     </thead>
@@ -588,8 +597,13 @@ export function TeacherStudentsView({
                             {st.studentCode}
                           </td>
                           <td className="py-3 px-6 font-medium text-slate-900">{st.fullName}</td>
-                          <td className="py-3 px-6 text-slate-600">{st.className}</td>
-                          <td className="py-3 px-6 font-mono tabular-nums text-xs text-slate-500">
+                          <td className="py-3 px-4 text-slate-600">{st.className}</td>
+                          <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                            {st.teamNumber
+                              ? teamNames[st.teamNumber] || DEFAULT_TEAM_NAMES[st.teamNumber]
+                              : '—'}
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-500">
                             {formatMnDate(st.createdAt.slice(0, 10))}
                           </td>
                           <td className="py-3 px-6 text-right whitespace-nowrap">
@@ -611,6 +625,7 @@ export function TeacherStudentsView({
                                   setEditCode(st.studentCode);
                                   setEditName(st.fullName);
                                   setEditClass(st.className);
+                                  setEditTeam(st.teamNumber ? String(st.teamNumber) : '');
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
                               >
@@ -954,19 +969,38 @@ export function TeacherStudentsView({
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Анхны нууц үг (4+ тэмдэгт)
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={4}
-                  value={newPwd}
-                  onChange={(e) => setNewPwd(e.target.value)}
-                  placeholder="Сурагчид өгөх нууц үг"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Баг (заавал биш)
+                  </label>
+                  <select
+                    value={newTeam}
+                    onChange={(e) => setNewTeam(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">Хуваарилаагүй</option>
+                    {[1, 2, 3, 4].map((num) => (
+                      <option key={num} value={String(num)}>
+                        {teamNames[num] || DEFAULT_TEAM_NAMES[num]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Анхны нууц үг (4+ тэмдэгт)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={4}
+                    value={newPwd}
+                    onChange={(e) => setNewPwd(e.target.value)}
+                    placeholder="Сурагчид өгөх нууц үг"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -1215,17 +1249,34 @@ export function TeacherStudentsView({
                   </datalist>
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Овог нэр
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Овог нэр
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Баг</label>
+                  <select
+                    value={editTeam}
+                    onChange={(e) => setEditTeam(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">Хуваарилаагүй</option>
+                    {[1, 2, 3, 4].map((num) => (
+                      <option key={num} value={String(num)}>
+                        {teamNames[num] || DEFAULT_TEAM_NAMES[num]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

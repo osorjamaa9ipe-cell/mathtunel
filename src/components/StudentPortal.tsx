@@ -9,11 +9,13 @@ import {
   GraduationCap,
   KeyRound,
   LogOut,
+  Trophy,
   X,
 } from 'lucide-react';
 import {apiFetch} from '../lib/api';
 import {
   calculateStudentSummary,
+  DEFAULT_TEAM_NAMES,
   formatMnDate,
 } from '../lib/progress';
 import type {StudentProgressData} from '../types';
@@ -85,6 +87,11 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
       examRes,
       data.attendance,
     );
+  }, [data]);
+
+  const myActivityTotal = useMemo(() => {
+    if (!data) return 0;
+    return data.activityScores.reduce((acc, item) => acc + item.points, 0);
   }, [data]);
 
   async function handleChangePassword(e: FormEvent) {
@@ -230,6 +237,15 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
               <span>Багш: {data.settings.teacherName}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">Код: {data.student.studentCode}</span>
+              {data.student.teamNumber && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-semibold text-blue-700">
+                    {data.teamNames[data.student.teamNumber] ||
+                      DEFAULT_TEAM_NAMES[data.student.teamNumber]}
+                  </span>
+                </>
+              )}
             </div>
             <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-slate-900">
               Сайн байна уу, {data.student.fullName}
@@ -311,14 +327,111 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">Судалсан сэдэв</div>
-            <div className="mt-2 font-mono tabular-nums text-2xl font-bold text-slate-900">
-              {data.topics.length}
+            <div className="text-xs font-medium text-slate-500">Миний идэвхийн оноо</div>
+            <div className="mt-2 font-mono tabular-nums text-2xl font-bold text-blue-700">
+              {myActivityTotal}
             </div>
-            <div className="mt-1 text-xs text-slate-500">
-              Бүлэг сэдвийн хөтөлбөр
+            <div className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+              {data.student.teamNumber
+                ? data.teamNames[data.student.teamNumber] ||
+                  DEFAULT_TEAM_NAMES[data.student.teamNumber]
+                : `${data.topics.length} сэдэв судалж байна`}
             </div>
           </div>
+        </section>
+
+        {/* 4-Team Class Standings & Student Activity Breakdown */}
+        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-blue-700 shrink-0" />
+              <div>
+                <h2 className="font-display text-sm sm:text-base font-bold text-slate-900">
+                  {data.student.className} ангийн 4 багийн оноо (Идэвх ба Гэрийн даалгавар)
+                </h2>
+              </div>
+            </div>
+            <div className="text-xs text-slate-500">
+              {data.student.teamNumber
+                ? `Таны баг: ${
+                    data.teamNames[data.student.teamNumber] ||
+                    DEFAULT_TEAM_NAMES[data.student.teamNumber]
+                  }`
+                : 'Танд баг хараахан оноогоогүй байна'}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px bg-slate-200">
+            {data.classTeamStandings.map((team) => {
+              const isMine = data.student.teamNumber === team.teamNumber;
+              return (
+                <div
+                  key={team.teamNumber}
+                  className={`p-5 ${isMine ? 'bg-blue-50/60' : 'bg-white'}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`font-display text-sm font-bold ${
+                        isMine ? 'text-blue-800' : 'text-slate-900'
+                      }`}
+                    >
+                      {team.teamName}
+                      {isMine ? ' (Миний баг)' : ''}
+                    </span>
+                    <span className="text-xs font-mono tabular-nums text-slate-500">
+                      {team.memberCount} сурагч
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Идэвх</div>
+                      <div className="font-mono tabular-nums text-base font-bold text-blue-700">
+                        {team.activityTotal}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Даалгавар</div>
+                      <div className="font-mono tabular-nums text-base font-bold text-slate-900">
+                        {team.homeworkTotal}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-slate-500">Нийт</div>
+                      <div className="font-mono tabular-nums text-base font-bold text-slate-900">
+                        {team.combinedTotal}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {data.activityScores.length > 0 && (
+            <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50/70">
+              <div className="text-xs font-semibold text-slate-700 mb-2">
+                Миний сүүлийн идэвхийн түүх
+              </div>
+              <div className="flex flex-wrap gap-3 text-xs">
+                {data.activityScores.slice(0, 6).map((act) => (
+                  <div
+                    key={act.id}
+                    className="inline-flex items-center gap-2 px-2.5 py-1 bg-white border border-slate-200 rounded-md"
+                  >
+                    <span className="font-mono text-slate-500">{formatMnDate(act.date)}</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        act.points > 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {act.points > 0 ? `+${act.points}` : act.points}
+                    </span>
+                    {act.note && <span className="text-slate-600">{act.note}</span>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {activeTab === 'topics' ? (

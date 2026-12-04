@@ -13,11 +13,12 @@ import {
   Menu,
   Search,
   Sparkles,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
 import {apiFetch} from '../lib/api';
-import {calculateStudentSummary} from '../lib/progress';
+import {calculateStudentSummary, calculateTeamStandings} from '../lib/progress';
 import type {AuthUser, Student, TeacherDashboardData} from '../types';
 import {StandingDisplay} from './StatusText';
 import {StudentDetailModal} from './StudentDetailModal';
@@ -25,6 +26,7 @@ import {TeacherAttendanceView} from './teacher/TeacherAttendanceView';
 import {TeacherExamsView} from './teacher/TeacherExamsView';
 import {TeacherHomeworkView} from './teacher/TeacherHomeworkView';
 import {TeacherStudentsView} from './teacher/TeacherStudentsView';
+import {TeacherTeamsView} from './teacher/TeacherTeamsView';
 import {TeacherWorksheetsView} from './teacher/TeacherWorksheetsView';
 
 interface TeacherPortalProps {
@@ -33,7 +35,14 @@ interface TeacherPortalProps {
   onSwitchAccount?: (nextToken: string, nextUser: AuthUser) => void;
 }
 
-type TeacherNavTab = 'overview' | 'homework' | 'worksheets' | 'exams' | 'attendance' | 'students';
+type TeacherNavTab =
+  | 'overview'
+  | 'teams'
+  | 'homework'
+  | 'worksheets'
+  | 'exams'
+  | 'attendance'
+  | 'students';
 
 export function TeacherPortal({token, onLogout, onSwitchAccount}: TeacherPortalProps) {
   const [data, setData] = useState<TeacherDashboardData | null>(null);
@@ -256,6 +265,26 @@ export function TeacherPortal({token, onLogout, onSwitchAccount}: TeacherPortalP
     });
   }, [data, scopedTopics, scopedHomeworks, scopedExams, scopedStudentIds]);
 
+  const teamStandings = useMemo(() => {
+    if (!data) return [];
+    return calculateTeamStandings(
+      scopedStudents,
+      scopedHomeworks,
+      data.homeworkSubmissions,
+      data.activityScores,
+      data.teamNames,
+    );
+  }, [data, scopedStudents, scopedHomeworks]);
+
+  const activityTotalByStudent = useMemo(() => {
+    const map = new Map<number, number>();
+    if (!data) return map;
+    for (const act of data.activityScores) {
+      map.set(act.studentId, (map.get(act.studentId) ?? 0) + act.points);
+    }
+    return map;
+  }, [data]);
+
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return studentRows.filter(({student, summary}) => {
@@ -305,6 +334,7 @@ export function TeacherPortal({token, onLogout, onSwitchAccount}: TeacherPortalP
 
   const navItems: {id: TeacherNavTab; label: string; icon: typeof LayoutDashboard}[] = [
     {id: 'overview', label: 'Ерөнхий тойм', icon: LayoutDashboard},
+    {id: 'teams', label: 'Багууд ба Идэвх', icon: Trophy},
     {id: 'homework', label: 'Сэдэв ба Даалгавар', icon: BookOpenCheck},
     {id: 'worksheets', label: 'Ажлын хуудас', icon: FileSpreadsheet},
     {id: 'exams', label: 'Шалгалт ба Дүн', icon: ClipboardList},
@@ -590,6 +620,62 @@ export function TeacherPortal({token, onLogout, onSwitchAccount}: TeacherPortalP
                 </div>
               </section>
 
+              {/* 4-Team Scoreboard Overview */}
+              <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-slate-900">
+                      4 багийн онооны тойм (Идэвх ба Гэрийн даалгавар)
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Баг бүрийн сурагчдын идэвхийн оноо болон гэрийн даалгаврын онооны нийлбэр.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('teams')}
+                    className="px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg whitespace-nowrap cursor-pointer"
+                  >
+                    Баг ба Идэвх удирдах
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px bg-slate-200">
+                  {teamStandings.map((team) => (
+                    <div key={team.teamNumber} className="bg-white p-5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-display text-sm font-bold text-slate-900">
+                          {team.teamName}
+                        </span>
+                        <span className="text-xs font-mono tabular-nums text-slate-500">
+                          {team.memberCount} сурагч
+                        </span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-3 gap-2">
+                        <div>
+                          <div className="text-[11px] text-slate-500">Идэвх</div>
+                          <div className="font-mono tabular-nums text-base font-bold text-blue-700">
+                            {team.activityTotal}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-slate-500">Даалгавар</div>
+                          <div className="font-mono tabular-nums text-base font-bold text-slate-900">
+                            {team.homeworkTotal}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[11px] text-slate-500">Нийт</div>
+                          <div className="font-mono tabular-nums text-base font-bold text-slate-900">
+                            {team.combinedTotal}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
               {/* Topic-by-Topic Class Progress Table */}
               <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
@@ -729,6 +815,8 @@ export function TeacherPortal({token, onLogout, onSwitchAccount}: TeacherPortalP
                           <th className="py-3 px-6">Код</th>
                           <th className="py-3 px-4">Сурагчийн нэр</th>
                           {selectedClass === 'all' && <th className="py-3 px-4">Анги</th>}
+                          <th className="py-3 px-4">Баг</th>
+                          <th className="py-3 px-4 text-right">Идэвх</th>
                           <th className="py-3 px-4 text-right">Даалгавар %</th>
                           <th className="py-3 px-4 text-right">Шалгалт дундаж</th>
                           <th className="py-3 px-4 text-right">Ирц %</th>
@@ -737,51 +825,76 @@ export function TeacherPortal({token, onLogout, onSwitchAccount}: TeacherPortalP
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {filteredStudents.map(({student, summary}) => (
-                          <tr
-                            key={student.id}
-                            onClick={() => setDetailStudent(student)}
-                            className="hover:bg-slate-50/70 cursor-pointer transition-colors"
-                          >
-                            <td className="py-3.5 px-6 font-mono text-xs text-slate-500">
-                              {student.studentCode}
-                            </td>
-                            <td className="py-3.5 px-4 font-medium text-slate-900">
-                              {student.fullName}
-                            </td>
-                            {selectedClass === 'all' && (
-                              <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
-                                {student.className}
+                        {filteredStudents.map(({student, summary}) => {
+                          const actScore = activityTotalByStudent.get(student.id) ?? 0;
+                          return (
+                            <tr
+                              key={student.id}
+                              onClick={() => setDetailStudent(student)}
+                              className="hover:bg-slate-50/70 cursor-pointer transition-colors"
+                            >
+                              <td className="py-3.5 px-6 font-mono text-xs text-slate-500">
+                                {student.studentCode}
                               </td>
-                            )}
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
-                              {summary.hwRate !== null ? `${summary.hwRate}%` : '—'}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
-                              {summary.examAvgPercent !== null ? `${summary.examAvgPercent}%` : '—'}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
-                              {summary.attendanceRate !== null ? `${summary.attendanceRate}%` : '—'}
-                            </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <StandingDisplay
-                                standing={summary.standing}
-                                label={summary.standingLabel}
-                              />
-                            </td>
-                            <td className="py-3.5 px-6 text-right">
-                              <span className="text-xs font-medium text-blue-700 hover:underline">
-                                Дэлгэрэнгүй
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
+                              <td className="py-3.5 px-4 font-medium text-slate-900">
+                                {student.fullName}
+                              </td>
+                              {selectedClass === 'all' && (
+                                <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                                  {student.className}
+                                </td>
+                              )}
+                              <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                                {student.teamNumber
+                                  ? data.teamNames[student.teamNumber] || `${student.teamNumber}-р баг`
+                                  : '—'}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-blue-700">
+                                {actScore}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                                {summary.hwRate !== null ? `${summary.hwRate}%` : '—'}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                {summary.examAvgPercent !== null ? `${summary.examAvgPercent}%` : '—'}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                                {summary.attendanceRate !== null ? `${summary.attendanceRate}%` : '—'}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <StandingDisplay
+                                  standing={summary.standing}
+                                  label={summary.standingLabel}
+                                />
+                              </td>
+                              <td className="py-3.5 px-6 text-right">
+                                <span className="text-xs font-medium text-blue-700 hover:underline">
+                                  Дэлгэрэнгүй
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
               </section>
             </>
+          )}
+
+          {activeTab === 'teams' && (
+            <TeacherTeamsView
+              token={token}
+              students={scopedStudents}
+              topics={scopedTopics}
+              homeworks={scopedHomeworks}
+              homeworkSubmissions={data.homeworkSubmissions}
+              activityScores={data.activityScores}
+              teamNames={data.teamNames}
+              onRefresh={loadDashboard}
+              onToast={showToast}
+            />
           )}
 
           {activeTab === 'homework' && (
@@ -842,6 +955,7 @@ export function TeacherPortal({token, onLogout, onSwitchAccount}: TeacherPortalP
               token={token}
               classes={data.classes}
               students={data.students}
+              teamNames={data.teamNames}
               selectedClass={selectedClass}
               onSelectClass={setSelectedClass}
               settings={data.settings}

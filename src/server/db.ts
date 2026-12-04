@@ -131,6 +131,16 @@ db.exec(`
     submitted_at TEXT NOT NULL,
     UNIQUE(worksheet_id, student_id)
   );
+
+  CREATE TABLE IF NOT EXISTS activity_scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    topic_id INTEGER REFERENCES topics(id) ON DELETE SET NULL,
+    date TEXT NOT NULL,
+    points INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
 `);
 
 export function getSetting(key: string): string | null {
@@ -150,6 +160,10 @@ function ensureSchemaMigrations(): void {
   const topicCols = db.prepare('PRAGMA table_info(topics)').all() as {name: string}[];
   if (!topicCols.some((c) => c.name === 'class_name')) {
     db.exec("ALTER TABLE topics ADD COLUMN class_name TEXT NOT NULL DEFAULT ''");
+  }
+  const studentCols = db.prepare('PRAGMA table_info(students)').all() as {name: string}[];
+  if (!studentCols.some((c) => c.name === 'team_number')) {
+    db.exec('ALTER TABLE students ADD COLUMN team_number INTEGER');
   }
 }
 
