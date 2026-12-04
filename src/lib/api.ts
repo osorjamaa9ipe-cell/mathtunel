@@ -1,8 +1,30 @@
+import {handleStaticApi, StaticApiError} from './staticBackend';
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
     super(message);
     this.status = status;
+  }
+}
+
+let useStaticBackend = false;
+
+async function callStatic<T>(
+  url: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    token?: string | null;
+  },
+): Promise<T> {
+  try {
+    return await handleStaticApi<T>(url, options);
+  } catch (err) {
+    if (err instanceof StaticApiError) {
+      throw new ApiError(err.message, err.status);
+    }
+    throw err;
   }
 }
 
@@ -14,6 +36,10 @@ export async function apiFetch<T>(
     token?: string | null;
   } = {},
 ): Promise<T> {
+  if (useStaticBackend) {
+    return callStatic<T>(url, options);
+  }
+
   const headers: Record<string, string> = {};
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -30,12 +56,20 @@ export async function apiFetch<T>(
 
   const text = await res.text();
   let data: Record<string, unknown> = {};
+  let isValidJson = false;
   if (text) {
     try {
       data = JSON.parse(text) as Record<string, unknown>;
+      isValidJson = true;
     } catch {
       data = {};
     }
+  }
+
+  // Static-only hosting (e.g. Deploy Preview) returns non-JSON 404 or SPA index.html for /api/*
+  if ((res.status === 404 || res.ok) && !isValidJson) {
+    useStaticBackend = true;
+    return callStatic<T>(url, options);
   }
 
   if (!res.ok) {
@@ -48,3 +82,4 @@ export async function apiFetch<T>(
 
   return data as T;
 }
+
