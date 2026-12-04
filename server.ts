@@ -2093,8 +2093,12 @@ app.post('/api/student/worksheets/:id/submit', requireStudent, (req: Authenticat
   });
 });
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({error: 'Хүсэлтийн зам олдсонгүй.'});
+});
+
 async function startServer() {
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve('dist'));
 
   if (!isProd) {

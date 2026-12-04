@@ -18,9 +18,15 @@ export default function App() {
       setAuthStatus(status);
       setStatusError(null);
     } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : 'Сервертэй холбогдож чадсангүй.',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Сервертэй холбогдож чадсангүй.';
+      if (msg.includes('(404)')) {
+        setStatusError(
+          'Backend API сервер (server.ts) энэ орчинд ажиллахгүй байна (404). Full-stack горимоор буюу Node.js сервер дээр ажиллуулна уу.',
+        );
+      } else {
+        setStatusError(msg);
+      }
     }
   }, []);
 
