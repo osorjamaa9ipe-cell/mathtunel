@@ -1,15 +1,165 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
+import initSqlJs from 'sql.js';
+import type {BindParams, SqlValue} from 'sql.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(DATA_DIR, {recursive: true});
 
 const DB_PATH = path.join(DATA_DIR, 'math_tracker.db');
-export const db = new Database(DB_PATH);
+const SQL = await initSqlJs({
+  locateFile: (file) => path.resolve(process.cwd(), 'node_modules/sql.js/dist', file),
+});
 
-db.pragma('journal_mode = WAL');
+const rawDb = fs.existsSync(DB_PATH)
+  ? new SQL.Database(fs.readFileSync(DB_PATH))
+  : new SQL.Database();
+
+let txDepth = 0;
+
+function persistDb(): void {
+  if (txDepth > 0) return;
+  const data = rawDb.export();
+  const tmpPath = `${DB_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, Buffer.from(data));
+  fs.renameSync(tmpPath, DB_PATH);
+}
+
+function normalizeParams(args: unknown[]): BindParams {
+  if (args.length === 0) return [];
+  const flat = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+  return flat.map((val): SqlValue => {
+    if (val === undefined || val === null) return null;
+    if (typeof val === 'boolean') return val ? 1 : 0;
+    return val as SqlValue;
+  });
+}
+
+function getLastInsertRowId(): number {
+  const stmt = rawDb.prepare('SELECT last_insert_rowid() as id');
+  try {
+    if (stmt.step()) {
+      const row = stmt.getAsObject() as {id?: unknown};
+      return Number(row.id ?? 0);
+    }
+    return 0;
+  } finally {
+    stmt.free();
+  }
+}
+
+export const db = {
+  pragma(sql: string): unknown {
+    const trimmed = sql.trim();
+    if (/^journal_mode\b/i.test(trimmed)) return undefined;
+    rawDb.run(`PRAGMA ${trimmed};`);
+    return undefined;
+  },
+
+  function(
+    name: string,
+    _opts: unknown,
+    fn: (...args: unknown[]) => unknown,
+  ): void {
+    rawDb.create_function(name, fn as (...args: SqlValue[]) => SqlValue);
+  },
+
+  exec(sql: string): void {
+    rawDb.run(sql);
+    persistDb();
+  },
+
+  prepare(sql: string) {
+    return {
+      run(...args: unknown[]): {changes: number; lastInsertRowid: number} {
+        const stmt = rawDb.prepare(sql);
+        try {
+          const params = normalizeParams(args);
+          if (Array.isArray(params) && params.length > 0) {
+            stmt.bind(params);
+          }
+          stmt.step();
+          const changes = rawDb.getRowsModified();
+          const lastInsertRowid = getLastInsertRowId();
+          persistDb();
+          return {changes, lastInsertRowid};
+        } finally {
+          stmt.free();
+        }
+      },
+
+      get(...args: unknown[]): unknown {
+        const stmt = rawDb.prepare(sql);
+        try {
+          const params = normalizeParams(args);
+          if (Array.isArray(params) && params.length > 0) {
+            stmt.bind(params);
+          }
+          if (stmt.step()) {
+            return stmt.getAsObject();
+          }
+          return undefined;
+        } finally {
+          stmt.free();
+        }
+      },
+
+      all(...args: unknown[]): unknown[] {
+        const stmt = rawDb.prepare(sql);
+        try {
+          const params = normalizeParams(args);
+          if (Array.isArray(params) && params.length > 0) {
+            stmt.bind(params);
+          }
+          const rows: unknown[] = [];
+          while (stmt.step()) {
+            rows.push(stmt.getAsObject());
+          }
+          return rows;
+        } finally {
+          stmt.free();
+        }
+      },
+    };
+  },
+
+  transaction<T extends (...args: never[]) => unknown>(fn: T): T {
+    return ((...args: Parameters<T>): ReturnType<T> => {
+      const isOuter = txDepth === 0;
+      if (isOuter) {
+        rawDb.run('BEGIN TRANSACTION;');
+      } else {
+        rawDb.run(`SAVEPOINT sp_${txDepth};`);
+      }
+      txDepth += 1;
+      try {
+        const result = fn(...args) as ReturnType<T>;
+        txDepth -= 1;
+        if (isOuter) {
+          rawDb.run('COMMIT;');
+          persistDb();
+        } else {
+          rawDb.run(`RELEASE SAVEPOINT sp_${txDepth};`);
+        }
+        return result;
+      } catch (err) {
+        txDepth -= 1;
+        try {
+          if (isOuter) {
+            rawDb.run('ROLLBACK;');
+          } else {
+            rawDb.run(`ROLLBACK TO SAVEPOINT sp_${txDepth};`);
+          }
+        } catch {
+          // ignore rollback error
+        }
+        throw err;
+      }
+    }) as T;
+  },
+};
+
 db.pragma('foreign_keys = ON');
 db.function('LOWER', {deterministic: true}, (val: unknown) =>
   typeof val === 'string' ? val.toLowerCase() : val,
