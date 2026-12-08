@@ -1,4 +1,4 @@
-import {handleStaticApi, StaticApiError} from './staticBackend';
+import {FirebaseApiError, handleFirebaseApi} from './firebaseBackend';
 
 export class ApiError extends Error {
   status: number;
@@ -8,24 +8,42 @@ export class ApiError extends Error {
   }
 }
 
-let useStaticBackend = false;
-
-async function callStatic<T>(
-  url: string,
-  options: {
-    method?: string;
-    body?: unknown;
-    token?: string | null;
-  },
-): Promise<T> {
-  try {
-    return await handleStaticApi<T>(url, options);
-  } catch (err) {
-    if (err instanceof StaticApiError) {
-      throw new ApiError(err.message, err.status);
-    }
-    throw err;
+function formatUnexpectedError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err;
+  if (err instanceof FirebaseApiError) {
+    return new ApiError(err.message, err.status);
   }
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as {error?: string};
+      const inner = parsed.error ?? '';
+      if (inner.includes('Quota exceeded')) {
+        return new ApiError(
+          'Өгөгдлийн сангийн өдрийн хязгаар түр дүүрсэн байна. Дараа дахин оролдоно уу.',
+          503,
+        );
+      }
+      if (
+        inner.includes('Missing or insufficient permissions') ||
+        inner.includes('PERMISSION_DENIED')
+      ) {
+        return new ApiError('Энэ үйлдлийг гүйцэтгэх эрх хүрэлцэхгүй байна.', 403);
+      }
+      if (inner) {
+        return new ApiError(inner, 500);
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (raw.includes('Quota exceeded')) {
+    return new ApiError(
+      'Өгөгдлийн сангийн өдрийн хязгаар түр дүүрсэн байна. Дараа дахин оролдоно уу.',
+      503,
+    );
+  }
+  return new ApiError(raw || 'Хүсэлт амжилтгүй боллоо.', 500);
 }
 
 export async function apiFetch<T>(
@@ -36,50 +54,9 @@ export async function apiFetch<T>(
     token?: string | null;
   } = {},
 ): Promise<T> {
-  if (useStaticBackend) {
-    return callStatic<T>(url, options);
+  try {
+    return await handleFirebaseApi<T>(url, options);
+  } catch (err) {
+    throw formatUnexpectedError(err);
   }
-
-  const headers: Record<string, string> = {};
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (options.token) {
-    headers['Authorization'] = `Bearer ${options.token}`;
-  }
-
-  const res = await fetch(url, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-
-  const text = await res.text();
-  let data: Record<string, unknown> = {};
-  let isValidJson = false;
-  if (text) {
-    try {
-      data = JSON.parse(text) as Record<string, unknown>;
-      isValidJson = true;
-    } catch {
-      data = {};
-    }
-  }
-
-  // Static-only hosting (e.g. Deploy Preview) returns non-JSON 404 or SPA index.html for /api/*
-  if ((res.status === 404 || res.ok) && !isValidJson) {
-    useStaticBackend = true;
-    return callStatic<T>(url, options);
-  }
-
-  if (!res.ok) {
-    const message =
-      typeof data.error === 'string'
-        ? data.error
-        : `Хүсэлт амжилтгүй боллоо (${res.status})`;
-    throw new ApiError(message, res.status);
-  }
-
-  return data as T;
 }
-

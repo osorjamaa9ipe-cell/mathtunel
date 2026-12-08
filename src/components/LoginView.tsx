@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import type {FormEvent} from 'react';
+import type {User} from 'firebase/auth';
 import {
   AlertCircle,
   BookOpenCheck,
@@ -9,57 +10,66 @@ import {
   GraduationCap,
   KeyRound,
   LineChart,
-  Lock,
+  LogOut,
+  ShieldCheck,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
-import {apiFetch} from '../lib/api';
-import type {AuthStatusResponse, AuthUser} from '../types';
+import {
+  BOOTSTRAP_TEACHER_EMAIL,
+  claimStudentCode,
+  loginStudentWithPassword,
+  loginTeacherWithPassword,
+  resolveFirebaseSession,
+  setupInitialTeacherWithPassword,
+  signInWithGooglePopup,
+  signOutFirebase,
+} from '../lib/firebaseBackend';
+import type {AuthUser} from '../types';
 
 interface LoginViewProps {
-  authStatus: AuthStatusResponse;
-  onAuthenticated: (token: string, user: AuthUser) => void;
-  onSetupCompleted: () => void;
+  firebaseUser: User | null;
+  onAuthenticated: (user: AuthUser) => void;
 }
 
-export function LoginView({
-  authStatus,
-  onAuthenticated,
-  onSetupCompleted,
-}: LoginViewProps) {
-  const [roleTab, setRoleTab] = useState<'student' | 'teacher'>(
-    authStatus.needsTeacherSetup ? 'teacher' : 'student',
-  );
-  const [studentCode, setStudentCode] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+function formatGoogleAuthError(err: unknown): string {
+  const code = (err as {code?: string})?.code ?? '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google нэвтрэлтийн цонх хаагдлаа. Дахин оролдоно уу.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Хөтчийн pop-up цонх хориглогдсон байна. Pop-up зөвшөөрөөд дахин оролдоно уу.';
+  }
+  return err instanceof Error ? err.message : 'Google хаягаар нэвтрэхэд алдаа гарлаа.';
+}
 
-  // First-run teacher setup fields
-  const [setupTeacherName, setSetupTeacherName] = useState(authStatus.teacherName);
-  const [setupClassTitle, setSetupClassTitle] = useState(authStatus.classTitle);
-  const [setupPassword, setSetupPassword] = useState('');
-  const [setupConfirm, setSetupConfirm] = useState('');
+export function LoginView({firebaseUser, onAuthenticated}: LoginViewProps) {
+  const [roleTab, setRoleTab] = useState<'student' | 'teacher'>('student');
+
+  // Student credentials state
+  const [studentCode, setStudentCode] = useState('');
+  const [studentPassword, setStudentPassword] = useState('');
+  const [showStudentPwd, setShowStudentPwd] = useState(false);
+
+  // Teacher credentials state
+  const [teacherMode, setTeacherMode] = useState<'login' | 'setup'>('login');
+  const [teacherUsername, setTeacherUsername] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
+  const [showTeacherPwd, setShowTeacherPwd] = useState(false);
+  const [setupTeacherName, setSetupTeacherName] = useState('Математикийн багш');
+  const [setupClassTitle, setSetupClassTitle] = useState('Математикийн ангиуд');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
-  const isTeacherSetupMode = authStatus.needsTeacherSetup && roleTab === 'teacher';
-
-  async function handleLoginSubmit(e: FormEvent) {
+  async function handleStudentPasswordLogin(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      const payload =
-        roleTab === 'teacher'
-          ? {role: 'teacher', password}
-          : {role: 'student', studentCode: studentCode.trim(), password};
-
-      const res = await apiFetch<{token: string; user: AuthUser}>('/api/auth/login', {
-        method: 'POST',
-        body: payload,
-      });
-      onAuthenticated(res.token, res.user);
+      const user = await loginStudentWithPassword(studentCode.trim(), studentPassword);
+      onAuthenticated(user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Нэвтрэхэд алдаа гарлаа.');
     } finally {
@@ -67,31 +77,89 @@ export function LoginView({
     }
   }
 
-  async function handleTeacherSetup(e: FormEvent) {
+  async function handleTeacherPasswordLogin(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (setupPassword.length < 6) {
-      setError('Багшийн нууц үг хамгийн багадаа 6 тэмдэгт байх ёстой.');
-      return;
-    }
-    if (setupPassword !== setupConfirm) {
-      setError('Баталгаажуулах нууц үг таарахгүй байна.');
-      return;
-    }
     setLoading(true);
     try {
-      const res = await apiFetch<{token: string; user: AuthUser}>('/api/auth/setup-teacher', {
-        method: 'POST',
-        body: {
-          teacherName: setupTeacherName.trim(),
-          classTitle: setupClassTitle.trim(),
-          password: setupPassword,
-        },
-      });
-      onSetupCompleted();
-      onAuthenticated(res.token, res.user);
+      const user = await loginTeacherWithPassword(teacherUsername.trim(), teacherPassword);
+      onAuthenticated(user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Тохируулахад алдаа гарлаа.');
+      setError(err instanceof Error ? err.message : 'Нэвтрэхэд алдаа гарлаа.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleTeacherInitialSetup(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const user = await setupInitialTeacherWithPassword({
+        teacherName: setupTeacherName.trim(),
+        classTitle: setupClassTitle.trim(),
+        username: teacherUsername.trim(),
+        password: teacherPassword,
+      });
+      onAuthenticated(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Бүртгэл үүсгэхэд алдаа гарлаа.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleGoogleSignIn(targetRole: 'student' | 'teacher') {
+    setError(null);
+    setLoading(true);
+    try {
+      if (firebaseUser) {
+        await signOutFirebase();
+      }
+      const signedInUser = await signInWithGooglePopup();
+      const resolved = await resolveFirebaseSession(signedInUser);
+      if (targetRole === 'teacher') {
+        if (resolved?.role === 'teacher') {
+          onAuthenticated(resolved);
+          return;
+        }
+        setError(
+          `${signedInUser.email || 'Энэ хаяг'} нь багшийн эрхгүй байна. Багшийн бүртгэлтэй хаягаар нэвтэрнэ үү.`,
+        );
+        return;
+      }
+      if (resolved) {
+        onAuthenticated(resolved);
+      }
+    } catch (err) {
+      setError(formatGoogleAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSwitchAccount() {
+    setError(null);
+    setLoading(true);
+    try {
+      await signOutFirebase();
+    } catch (err) {
+      setError(formatGoogleAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleClaimStudentSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const user = await claimStudentCode(studentCode.trim(), studentPassword);
+      onAuthenticated(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Нэвтрэхэд алдаа гарлаа.');
     } finally {
       setLoading(false);
     }
@@ -104,7 +172,7 @@ export function LoginView({
         <div className="relative z-10">
           <div className="flex items-center gap-3 text-blue-300 text-sm font-medium">
             <GraduationCap className="w-5 h-5" />
-            <span>{authStatus.classTitle}</span>
+            <span>Математикийн ангиуд</span>
           </div>
 
           <h1 className="mt-6 font-display text-3xl sm:text-4xl font-bold tracking-tight text-white leading-[1.16] max-w-lg [text-wrap:balance]">
@@ -112,9 +180,9 @@ export function LoginView({
           </h1>
 
           <p className="mt-4 text-slate-300 text-base leading-relaxed max-w-lg">
-            Багш ангийн бүх сурагчдын сэдэв бүрийн ахицыг бүрэн хянаж, сурагчид өөрийн нууц
-            үгээр нэвтрэн ажлын хуудас, гэрийн даалгавар, шалгалтын дүн болон өдөр өдрийн ирцээ
-            хялбар шалгах боломжтой.
+            Багш ангийн бүх сурагчдын сэдэв бүрийн ахицыг бүрэн хянаж, сурагчид өөрийн
+            нэвтрэх нэр, нууц үгээрээ нэвтрэн ажлын хуудас, гэрийн даалгавар, шалгалтын дүн
+            болон өдөр өдрийн ирцээ хялбар шалгах боломжтой.
           </p>
         </div>
 
@@ -209,7 +277,7 @@ export function LoginView({
               Системд нэвтрэх
             </h2>
             <p className="mt-1.5 text-sm text-slate-500">
-              Та сурагч эсвэл багшийн эрхээ сонгон нууц үгээрээ нэвтэрнэ үү.
+              Сурагч эсвэл багшийн эрхээ сонгон нэвтрэх нэр, нууц үгээрээ нэвтэрнэ үү.
             </p>
           </div>
 
@@ -265,140 +333,272 @@ export function LoginView({
             </div>
           )}
 
-          {isTeacherSetupMode ? (
-            <form onSubmit={handleTeacherSetup} className="space-y-4">
-              <div className="p-3.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 leading-relaxed">
-                Анх удаа системд орж байна. Багшийн удирдлагын хэсгийг хамгаалах нууц үгээ
-                тохируулснаар сурагчдын бүртгэл болон дүнг бүрэн удирдах боломжтой болно.
-              </div>
+          {roleTab === 'teacher' ? (
+            <div className="space-y-4">
+              {teacherMode === 'login' ? (
+                <form onSubmit={handleTeacherPasswordLogin} className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      Багшийн нэвтрэх нэр
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={teacherUsername}
+                      onChange={(e) => setTeacherUsername(e.target.value)}
+                      placeholder="Ж: bagsh эсвэл нэвтрэх нэр"
+                      autoComplete="username"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Багшийн нэр
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={setupTeacherName}
-                  onChange={(e) => setSetupTeacherName(e.target.value)}
-                  placeholder="Ж: Б. Сарантуяа"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      Нууц үг
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showTeacherPwd ? 'text' : 'password'}
+                        required
+                        value={teacherPassword}
+                        onChange={(e) => setTeacherPassword(e.target.value)}
+                        placeholder="••••••••"
+                        autoComplete="current-password"
+                        className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowTeacherPwd((v) => !v)}
+                        aria-label="Нууц үг харах"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showTeacherPwd ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Анги ба хичээлийн нэр
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={setupClassTitle}
-                  onChange={(e) => setSetupClassTitle(e.target.value)}
-                  placeholder="Ж: 10А анги · Математик"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Багшийн шинэ нууц үг
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={setupPassword}
-                    onChange={(e) => setSetupPassword(e.target.value)}
-                    placeholder="Хамгийн багадаа 6 тэмдэгт"
-                    className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                  />
                   <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label="Нууц үг харах"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-2.5 px-4 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {loading ? 'Шалгаж байна...' : 'Багшаар нэвтрэх'}
                   </button>
-                </div>
-              </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Нууц үг давтах
-                </label>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={setupConfirm}
-                  onChange={(e) => setSetupConfirm(e.target.value)}
-                  placeholder="Нууц үгээ дахин оруулна уу"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-              >
-                {loading ? 'Тохируулж байна...' : 'Багшийн нууц үг тохируулж нэвтрэх'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              {roleTab === 'student' ? (
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Сурагчийн нэвтрэх код
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={studentCode}
-                    onChange={(e) => setStudentCode(e.target.value)}
-                    placeholder="Ж: Нямдорж эсвэл 8Б-01"
-                    autoComplete="username"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                  />
-                  <p className="mt-1.5 text-xs text-slate-500">
-                    Багшаас өгсөн нэвтрэх код болон нууц үгийг ашиглана уу.
-                  </p>
-                </div>
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeacherMode('setup');
+                        setError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Анх удаа багшийн нэвтрэх нэр, нууц үг үүсгэх</span>
+                    </button>
+                  </div>
+                </form>
               ) : (
-                <div className="flex items-center gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                  <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-                  <span>
-                    <strong className="font-medium text-slate-800">{authStatus.teacherName}</strong>{' '}
-                    эрхээр нэвтрэх
-                  </span>
-                </div>
+                <form onSubmit={handleTeacherInitialSetup} className="space-y-3.5">
+                  <div className="p-3.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+                    Системийг анх удаа эхлүүлэх багшийн нэвтрэх нэр, нууц үгийг үүсгэнэ үү.
+                    Хэрэв өмнө нь Google хаягаар орсон бол Google-ээр нэвтрээд{' '}
+                    <strong>Сурагчид ба Тохиргоо</strong> хэсгээс нэвтрэх нэр нэмнэ үү.
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Багшийн нэр
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={setupTeacherName}
+                        onChange={(e) => setSetupTeacherName(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Системийн гарчиг
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={setupClassTitle}
+                        onChange={(e) => setSetupClassTitle(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Багшийн нэвтрэх нэр
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={teacherUsername}
+                      onChange={(e) => setTeacherUsername(e.target.value)}
+                      placeholder="Ж: bagsh"
+                      autoComplete="username"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Нууц үг (6+ тэмдэгт)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showTeacherPwd ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={teacherPassword}
+                        onChange={(e) => setTeacherPassword(e.target.value)}
+                        placeholder="Хамгийн багадаа 6 тэмдэгт"
+                        autoComplete="new-password"
+                        className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowTeacherPwd((v) => !v)}
+                        aria-label="Нууц үг харах"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showTeacherPwd ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-2.5 px-4 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                  >
+                    {loading ? 'Үүсгэж байна...' : 'Багшийн бүртгэл үүсгээд нэвтрэх'}
+                  </button>
+
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeacherMode('login');
+                        setError(null);
+                      }}
+                      className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                    >
+                      Бүртгэлтэй бол нэвтрэх хэсэг рүү буцах
+                    </button>
+                  </div>
+                </form>
               )}
 
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-slate-200" />
+                <span className="mx-3 shrink text-xs text-slate-400">эсвэл</span>
+                <div className="flex-grow border-t border-slate-200" />
+              </div>
+
+              <div className="space-y-2.5">
+                {firebaseUser && (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                    Одоо <strong className="font-mono">{firebaseUser.email}</strong> хаягаар
+                    нэвтэрсэн байна.
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleGoogleSignIn('teacher')}
+                  className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 text-sm font-medium rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+                >
+                  <ShieldCheck className="w-4 h-4 text-blue-700" />
+                  <span>
+                    {firebaseUser ? 'Өөр Google хаягаар нэвтрэх' : 'Google хаягаар нэвтрэх'}
+                  </span>
+                </button>
+                <p className="text-[11px] text-slate-400 text-center">
+                  Зөвшөөрөгдсөн Google хаяг:{' '}
+                  <span className="font-mono text-slate-500">{BOOTSTRAP_TEACHER_EMAIL}</span>
+                </p>
+              </div>
+            </div>
+          ) : firebaseUser ? (
+            <form onSubmit={handleClaimStudentSubmit} className="space-y-4">
+              <div className="p-3.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium truncate">
+                    Google: <span className="font-mono">{firebaseUser.email}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSwitchAccount}
+                    className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    <span>Гарах</span>
+                  </button>
+                </div>
+                <p className="text-blue-800/90 leading-relaxed">
+                  Энэ Google хаяг сурагчийн бүртгэлтэй холбогдоогүй байна. Нэвтрэх код болон
+                  нууц үгээрээ шууд нэвтрэхийн тулд дээрх &quot;Гарах&quot; товчийг дарна уу.
+                </p>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Нууц үг
+                  Сурагчийн нэвтрэх код
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={studentCode}
+                  onChange={(e) => setStudentCode(e.target.value)}
+                  placeholder="Ж: 8B-01"
+                  autoComplete="username"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Багшаас өгсөн нууц үг
                 </label>
                 <div className="relative">
                   <input
-                    type={showPassword ? 'text' : 'password'}
+                    type={showStudentPwd ? 'text' : 'password'}
                     required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    value={studentPassword}
+                    onChange={(e) => setStudentPassword(e.target.value)}
                     placeholder="••••••••"
                     autoComplete="current-password"
                     className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPassword((v) => !v)}
+                    onClick={() => setShowStudentPwd((v) => !v)}
                     aria-label="Нууц үг харах"
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showStudentPwd ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -408,13 +608,69 @@ export function LoginView({
                 disabled={loading}
                 className="w-full py-2.5 px-4 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
               >
-                {loading
-                  ? 'Шалгаж байна...'
-                  : roleTab === 'teacher'
-                    ? 'Багшаар нэвтрэх'
-                    : 'Сурагчаар нэвтрэх'}
+                {loading ? 'Холбож байна...' : 'Бүртгэлээ холбоод нэвтрэх'}
               </button>
             </form>
+          ) : (
+            <div className="space-y-4">
+              <form onSubmit={handleStudentPasswordLogin} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    Сурагчийн нэвтрэх нэр / код
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={studentCode}
+                    onChange={(e) => setStudentCode(e.target.value)}
+                    placeholder="Ж: 8B-01 эсвэл сурагчийн код"
+                    autoComplete="username"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    Нууц үг
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showStudentPwd ? 'text' : 'password'}
+                      required
+                      value={studentPassword}
+                      onChange={(e) => setStudentPassword(e.target.value)}
+                      placeholder="••••••••"
+                      autoComplete="current-password"
+                      className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowStudentPwd((v) => !v)}
+                      aria-label="Нууц үг харах"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showStudentPwd ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  {loading ? 'Нэвтэрч байна...' : 'Сурагчаар нэвтрэх'}
+                </button>
+              </form>
+
+              <p className="text-xs text-slate-500 text-center">
+                Багшаас өгсөн нэвтрэх код болон нууц үгээ ашиглана уу.
+              </p>
+            </div>
           )}
         </div>
       </div>

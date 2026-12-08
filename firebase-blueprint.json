@@ -1,0 +1,375 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registered teacher/admin UID authorized to manage classes and grades.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global school/class display settings and 4-team names.",
+      "type": "object",
+      "properties": {
+        "classTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teacherUsername": { "type": "string", "maxLength": 60 },
+        "teamNames": { "type": "object" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classTitle", "teacherName", "teamNames", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account mapping linking Google UID to role and student profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["teacher", "student"] },
+        "studentId": { "type": "number" },
+        "studentCode": { "type": "string", "maxLength": 40 },
+        "studentCodeLower": { "type": "string", "maxLength": 40 },
+        "inviteKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "className": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "fullName", "className", "createdAt", "updatedAt"]
+    },
+    "ClassGroup": {
+      "title": "ClassGroup",
+      "description": "Class/homeroom group such as 8Б or 8А.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 200 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "description", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student roster entry with class, team number, and optional claimed Google UID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "studentCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "studentCodeLower": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "inviteKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "teamNumber": { "type": "number" },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentCode", "studentCodeLower", "inviteKey", "fullName", "className", "linkedUid", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "StudentInvite": {
+      "title": "StudentInvite",
+      "description": "Hashed passkey credential keyed by ASCII inviteKey for one-time Google account linking.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "number" },
+        "studentCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "studentCodeLower": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "inviteKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "passwordHash": { "type": "string", "minLength": 10, "maxLength": 160 },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentCode", "studentCodeLower", "inviteKey", "fullName", "className", "passwordHash", "linkedUid", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "StudentPrivateLedger": {
+      "title": "StudentPrivateLedger",
+      "description": "Per-student private summary of attendance and activity scores readable only by the linked student and teacher.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "number" },
+        "attendance": { "type": "array" },
+        "activityScores": { "type": "array" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "attendance", "activityScores", "teacherUid", "updatedAt"]
+    },
+    "TeamStandingSummary": {
+      "title": "TeamStandingSummary",
+      "description": "Class-level 4-team aggregate standings for activity and homework scores.",
+      "type": "object",
+      "properties": {
+        "className": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "standings": { "type": "array" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["className", "standings", "teacherUid", "updatedAt"]
+    },
+    "Topic": {
+      "title": "Topic",
+      "description": "Mathematics curriculum topic.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "orderIndex": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 400 },
+        "quarter": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "className": { "type": "string", "maxLength": 40 },
+        "isPublished": { "type": "boolean" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderIndex", "title", "description", "quarter", "className", "isPublished", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "Homework": {
+      "title": "Homework",
+      "description": "Homework assignment linked to a curriculum topic.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "topicId": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "dueDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "maxScore": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "topicId", "title", "dueDate", "maxScore", "isPublished", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "HomeworkSubmission": {
+      "title": "HomeworkSubmission",
+      "description": "Student homework completion status and score.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "homeworkId": { "type": "number" },
+        "studentId": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "partial", "missing", "excused"] },
+        "score": { "type": "number" },
+        "note": { "type": "string", "maxLength": 250 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "homeworkId", "studentId", "status", "note", "teacherUid", "updatedAt"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Exam or quiz linked to a topic.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "topicId": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "examDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "maxScore": { "type": "number" },
+        "weight": { "type": "number" },
+        "classAveragePercent": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "topicId", "title", "examDate", "maxScore", "weight", "isPublished", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Student exam score.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "examId": { "type": "number" },
+        "studentId": { "type": "number" },
+        "score": { "type": "number" },
+        "note": { "type": "string", "maxLength": 250 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "examId", "studentId", "score", "note", "teacherUid", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Student daily attendance entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "studentId": { "type": "number" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "topicId": { "type": "number" },
+        "status": { "type": "string", "enum": ["present", "late", "absent", "excused"] },
+        "note": { "type": "string", "maxLength": 250 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "date", "status", "note", "teacherUid", "updatedAt"]
+    },
+    "ActivityScore": {
+      "title": "ActivityScore",
+      "description": "Student class participation/activity points entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "studentId": { "type": "number" },
+        "topicId": { "type": "number" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "points": { "type": "number" },
+        "note": { "type": "string", "maxLength": 250 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "date", "points", "note", "teacherUid", "updatedAt"]
+    },
+    "Worksheet": {
+      "title": "Worksheet",
+      "description": "Interactive mathematics worksheet.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "topicId": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "gradeLevel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "className": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 400 },
+        "theorySummary": { "type": "string", "maxLength": 2000 },
+        "isPublished": { "type": "boolean" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "gradeLevel", "className", "description", "theorySummary", "isPublished", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "WorksheetProblem": {
+      "title": "WorksheetProblem",
+      "description": "Single algebraic fraction problem inside a worksheet.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "worksheetId": { "type": "number" },
+        "orderIndex": { "type": "number" },
+        "sectionTitle": { "type": "string", "maxLength": 120 },
+        "promptText": { "type": "string", "maxLength": 240 },
+        "numeratorExpr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "denominatorExpr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "answerNumerator": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "answerDenominator": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hint": { "type": "string", "maxLength": 400 },
+        "solutionSteps": { "type": "string", "maxLength": 500 },
+        "points": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "worksheetId", "orderIndex", "sectionTitle", "promptText", "numeratorExpr", "denominatorExpr", "answerNumerator", "answerDenominator", "hint", "solutionSteps", "points", "isPublished", "teacherUid"]
+    },
+    "WorksheetSubmission": {
+      "title": "WorksheetSubmission",
+      "description": "Student graded worksheet submission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "worksheetId": { "type": "number" },
+        "studentId": { "type": "number" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "answers": { "type": "array" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "worksheetId", "studentId", "studentUid", "score", "maxScore", "answers", "submittedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized teacher/admin UIDs."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Singleton application configuration document (main)."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Signed-in user role and profile mapping (contains PII email)."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassGroup" },
+      "description": "Class groups managed by teacher."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student roster managed by teacher and linked 1:1 to a Google UID."
+    },
+    "/students/{studentId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/StudentPrivateLedger" },
+      "description": "Private student ledger (ledger doc) storing attendance & activity history."
+    },
+    "/student_invites/{codeLower}": {
+      "schema": { "$ref": "#/entities/StudentInvite" },
+      "description": "Hashed passkey invites keyed by lowercase student code for linking."
+    },
+    "/team_standings/{classKey}": {
+      "schema": { "$ref": "#/entities/TeamStandingSummary" },
+      "description": "Aggregate 4-team scoreboard per class."
+    },
+    "/topics/{topicId}": {
+      "schema": { "$ref": "#/entities/Topic" },
+      "description": "Mathematics topics."
+    },
+    "/homeworks/{homeworkId}": {
+      "schema": { "$ref": "#/entities/Homework" },
+      "description": "Topic homework assignments."
+    },
+    "/homework_submissions/{subId}": {
+      "schema": { "$ref": "#/entities/HomeworkSubmission" },
+      "description": "Per-student homework submissions (doc ID: homeworkId_studentId)."
+    },
+    "/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Topic exams and class averages."
+    },
+    "/exam_results/{resultId}": {
+      "schema": { "$ref": "#/entities/ExamResult" },
+      "description": "Per-student exam results (doc ID: examId_studentId)."
+    },
+    "/attendance/{attId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily student attendance records for teacher view."
+    },
+    "/activity_scores/{actId}": {
+      "schema": { "$ref": "#/entities/ActivityScore" },
+      "description": "Student participation/activity score logs for teacher view."
+    },
+    "/worksheets/{worksheetId}": {
+      "schema": { "$ref": "#/entities/Worksheet" },
+      "description": "Interactive practice worksheets."
+    },
+    "/worksheet_problems/{problemId}": {
+      "schema": { "$ref": "#/entities/WorksheetProblem" },
+      "description": "Individual problems belonging to worksheets."
+    },
+    "/worksheet_submissions/{subId}": {
+      "schema": { "$ref": "#/entities/WorksheetSubmission" },
+      "description": "Graded student worksheet submissions."
+    }
+  }
+}

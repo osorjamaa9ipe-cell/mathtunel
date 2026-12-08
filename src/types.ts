@@ -21,6 +21,7 @@ export interface AuthStatusResponse {
 export interface ClassSettings {
   classTitle: string;
   teacherName: string;
+  teacherUsername?: string;
   isEnvPasscodeManaged: boolean;
 }
 

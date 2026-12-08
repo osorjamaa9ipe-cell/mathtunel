@@ -126,6 +126,7 @@ export function TeacherStudentsView({
 
   // Reset Password Modal
   const [pwdStudent, setPwdStudent] = useState<Student | null>(null);
+  const [resetCode, setResetCode] = useState('');
   const [resetPwd, setResetPwd] = useState('');
 
   // Delete Confirm Modal
@@ -135,6 +136,11 @@ export function TeacherStudentsView({
   const [classTitle, setClassTitle] = useState(settings.classTitle);
   const [teacherName, setTeacherName] = useState(settings.teacherName);
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Teacher Username & Password Setup
+  const [credUsername, setCredUsername] = useState(settings.teacherUsername ?? '');
+  const [credPassword, setCredPassword] = useState('');
+  const [savingCreds, setSavingCreds] = useState(false);
 
   // Teacher Password Change
   const [curTeacherPwd, setCurTeacherPwd] = useState('');
@@ -339,11 +345,16 @@ export function TeacherStudentsView({
       await apiFetch(`/api/teacher/students/${pwdStudent.id}/password`, {
         method: 'PATCH',
         token,
-        body: {password: resetPwd},
+        body: {
+          password: resetPwd,
+          newStudentCode: resetCode.trim() || pwdStudent.studentCode,
+        },
       });
       setPwdStudent(null);
+      setResetCode('');
       setResetPwd('');
-      onToast(`${pwdStudent.fullName}-ийн нууц үг шинэчлэгдлээ.`);
+      await onRefresh();
+      onToast(`${pwdStudent.fullName}-ийн нэвтрэх мэдээлэл шинэчлэгдлээ.`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Алдаа гарлаа.', true);
     }
@@ -379,6 +390,25 @@ export function TeacherStudentsView({
       onToast(err instanceof Error ? err.message : 'Алдаа гарлаа.', true);
     } finally {
       setSavingSettings(false);
+    }
+  }
+
+  async function handleSaveTeacherCreds(e: FormEvent) {
+    e.preventDefault();
+    setSavingCreds(true);
+    try {
+      await apiFetch('/api/teacher/credentials', {
+        method: 'POST',
+        token,
+        body: {username: credUsername.trim(), password: credPassword},
+      });
+      setCredPassword('');
+      await onRefresh();
+      onToast('Багшийн нэвтрэх нэр, нууц үг амжилттай хадгалагдлаа.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Алдаа гарлаа.', true);
+    } finally {
+      setSavingCreds(false);
     }
   }
 
@@ -636,6 +666,7 @@ export function TeacherStudentsView({
                                 type="button"
                                 onClick={() => {
                                   setPwdStudent(st);
+                                  setResetCode(st.studentCode);
                                   setResetPwd('');
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-md cursor-pointer"
@@ -705,44 +736,95 @@ export function TeacherStudentsView({
           </form>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl p-6">
-          <h3 className="font-display text-base font-bold text-slate-900">
-            Багшийн нэвтрэх нууц үг
-          </h3>
-          {settings.isEnvPasscodeManaged ? (
-            <p className="mt-3 text-sm text-slate-600 leading-relaxed">
-              Багшийн нууц үгийг серверийн орчны нууц тохиргооноос (
-              <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">
-                TEACHER_PASSCODE
-              </code>
-              ) удирдаж байгаа тул эндээс солих боломжгүй.
+        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-900">
+              Багшийн нэвтрэх нэр, нууц үг
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              {settings.teacherUsername ? (
+                <>
+                  Тохируулсан нэвтрэх нэр:{' '}
+                  <span className="font-mono font-semibold text-slate-800">
+                    {settings.teacherUsername}
+                  </span>
+                </>
+              ) : (
+                'Нэвтрэх нэр, нууц үг нэмснээр багш Google-ээс гадна шууд нэвтрэх нэрээрээ орж болно.'
+              )}
             </p>
-          ) : (
-            <form onSubmit={handleChangeTeacherPwd} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Одоогийн нууц үг
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={curTeacherPwd}
-                  onChange={(e) => setCurTeacherPwd(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+            <form onSubmit={handleSaveTeacherCreds} className="mt-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Шинэ / нэмэх нэвтрэх нэр
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={credUsername}
+                    onChange={(e) => setCredUsername(e.target.value)}
+                    placeholder="Ж: bagsh"
+                    className="w-full px-3.5 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Нууц үг (6+ тэмдэгт)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={credPassword}
+                    onChange={(e) => setCredPassword(e.target.value)}
+                    placeholder="Хамгийн багадаа 6 тэмдэгт"
+                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Шинэ нууц үг (6+ тэмдэгт)
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newTeacherPwd}
-                  onChange={(e) => setNewTeacherPwd(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+              <button
+                type="submit"
+                disabled={savingCreds}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{savingCreds ? 'Хадгалж байна...' : 'Нэвтрэх нэр, нууц үг нэмэх'}</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="pt-5 border-t border-slate-200">
+            <h4 className="font-display text-sm font-bold text-slate-900">
+              Одоогийн нууц үг солих
+            </h4>
+            <form onSubmit={handleChangeTeacherPwd} className="mt-3 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Одоогийн нууц үг
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={curTeacherPwd}
+                    onChange={(e) => setCurTeacherPwd(e.target.value)}
+                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Шинэ нууц үг (6+ тэмдэгт)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newTeacherPwd}
+                    onChange={(e) => setNewTeacherPwd(e.target.value)}
+                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
               <button
                 type="submit"
@@ -753,7 +835,7 @@ export function TeacherStudentsView({
                 <span>{savingTeacherPwd ? 'Шинэчилж байна...' : 'Нууц үг солих'}</span>
               </button>
             </form>
-          )}
+          </div>
         </section>
       </div>
 
@@ -1319,6 +1401,22 @@ export function TeacherStudentsView({
               </button>
             </div>
             <form onSubmit={handleResetPassword} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Нэвтрэх нэр / код
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={resetCode}
+                  onChange={(e) => setResetCode(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Шинэ нууц үг олгох бол нэвтрэх кодыг бага зэрэг өөрчилж (ж:{' '}
+                  {pwdStudent.studentCode}-2) хадгална уу.
+                </p>
+              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Шинэ нууц үг (4+ тэмдэгт)

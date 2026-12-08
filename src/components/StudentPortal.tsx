@@ -28,23 +28,21 @@ import {StudentWorksheetRunner} from './student/StudentWorksheetRunner';
 
 interface StudentPortalProps {
   token: string;
+  isPreview?: boolean;
   onLogout: () => void;
 }
 
-export function StudentPortal({token, onLogout}: StudentPortalProps) {
+export function StudentPortal({token, isPreview = false, onLogout}: StudentPortalProps) {
   const [data, setData] = useState<StudentProgressData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'topics' | 'worksheets' | 'attendance'>('topics');
   const [selectedTopicId, setSelectedTopicId] = useState<number | 'all'>('all');
-
-  // Password change modal
   const [showPwdModal, setShowPwdModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [pwdError, setPwdError] = useState<string | null>(null);
-  const [pwdSuccess, setPwdSuccess] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdStatus, setPwdStatus] = useState<{msg: string; isError?: boolean} | null>(null);
 
   const loadProgress = useCallback(async () => {
     const res = await apiFetch<StudentProgressData>('/api/student/progress', {token});
@@ -96,8 +94,7 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
 
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
-    setPwdError(null);
-    setPwdSuccess(false);
+    setPwdStatus(null);
     setPwdSaving(true);
     try {
       await apiFetch('/api/auth/change-password', {
@@ -105,11 +102,14 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
         token,
         body: {currentPassword, newPassword},
       });
-      setPwdSuccess(true);
       setCurrentPassword('');
       setNewPassword('');
+      setPwdStatus({msg: 'Нууц үг амжилттай солигдлоо.'});
     } catch (err) {
-      setPwdError(err instanceof Error ? err.message : 'Нууц үг солиход алдаа гарлаа.');
+      setPwdStatus({
+        msg: err instanceof Error ? err.message : 'Нууц үг солиход алдаа гарлаа.',
+        isError: true,
+      });
     } finally {
       setPwdSaving(false);
     }
@@ -201,27 +201,29 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
             >
               Өдрийн ирц
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowPwdModal(true);
-                setPwdError(null);
-                setPwdSuccess(false);
-              }}
-              className="whitespace-nowrap shrink-0 py-1 hover:text-slate-900 transition-colors cursor-pointer"
-            >
-              Нууц үг солих
-            </button>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {!isPreview && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPwdStatus(null);
+                  setShowPwdModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Нууц үг солих</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onLogout}
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Гарах</span>
+              <span>{isPreview ? 'Багшийн самбар руу буцах' : 'Гарах'}</span>
             </button>
           </div>
         </div>
@@ -257,7 +259,7 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
         </section>
 
         {/* Mobile Nav Switcher */}
-        <div className="md:hidden grid grid-cols-4 gap-1 p-1 bg-slate-200/70 rounded-lg">
+        <div className="md:hidden grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-lg">
           <button
             type="button"
             onClick={() => setActiveTab('topics')}
@@ -284,13 +286,6 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
             }`}
           >
             Ирц
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPwdModal(true)}
-            className="py-2 px-1.5 text-xs font-medium rounded-md text-slate-600 whitespace-nowrap cursor-pointer"
-          >
-            Нууц үг
           </button>
         </div>
 
@@ -677,43 +672,42 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
         )}
       </main>
 
-      {/* Change Password Modal */}
-      {showPwdModal && (
+      {!isPreview && showPwdModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 shadow-xl">
+          <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-6 shadow-xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-              <div className="flex items-center gap-2 font-display font-bold text-slate-900">
-                <KeyRound className="w-4 h-4 text-blue-700" />
-                <span>Нууц үг солих</span>
-              </div>
+              <h3 className="font-display font-bold text-slate-900">Нууц үг солих</h3>
               <button
                 type="button"
                 onClick={() => setShowPwdModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <form onSubmit={handleChangePassword} className="mt-5 space-y-4">
-              {pwdError && (
-                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
-                  {pwdError}
+            <form onSubmit={handleChangePassword} className="mt-4 space-y-4">
+              {pwdStatus && (
+                <div
+                  className={`flex items-start gap-2 p-3 rounded-lg text-xs border ${
+                    pwdStatus.isError
+                      ? 'bg-rose-50 border-rose-200 text-rose-800'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  }`}
+                >
+                  {pwdStatus.isError ? (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{pwdStatus.msg}</span>
                 </div>
               )}
-              {pwdSuccess && (
-                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Нууц үг амжилттай шинэчлэгдлээ.</span>
-                </div>
-              )}
-
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Одоогийн нууц үг
                 </label>
                 <input
@@ -721,12 +715,12 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  autoComplete="current-password"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
-
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Шинэ нууц үг (4+ тэмдэгт)
                 </label>
                 <input
@@ -735,22 +729,22 @@ export function StudentPortal({token, onLogout}: StudentPortalProps) {
                   minLength={4}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
-
-              <div className="flex justify-end gap-2.5 pt-2">
+              <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowPwdModal(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                 >
                   Хаах
                 </button>
                 <button
                   type="submit"
                   disabled={pwdSaving}
-                  className="px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg cursor-pointer"
                 >
                   {pwdSaving ? 'Хадгалж байна...' : 'Шинэчлэх'}
                 </button>
